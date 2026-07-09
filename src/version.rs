@@ -112,10 +112,9 @@ impl Constraint {
             (Op::Gt, r)
         } else if let Some(r) = s.strip_prefix('<') {
             (Op::Lt, r)
-        } else if let Some(r) = s.strip_prefix('=') {
-            (Op::Eq, r)
         } else {
-            return None;
+            // 单个 '='（等价于 '=='）；都不匹配则 `?` 直接让整个函数返回 None。
+            (Op::Eq, s.strip_prefix('=')?)
         };
         Some(Constraint {
             op,
