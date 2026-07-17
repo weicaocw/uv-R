@@ -13,6 +13,48 @@
 
 ---
 
+## 第二次运行（2026-07-17）
+
+**环境与日期**：2026-07-17（EDT，`date` 输出 `ven. 17 juil. 2026 10:17:23 EDT`）；同一台机器、同一环境（macOS x86_64 / Darwin 25.0.0、R 4.5.2、pak 0.9.5）；uvr 重新 `cargo build --release`（3,290,944 B，与首次逐字节同大小）。11 个脚本按 01→02→03→07→04→05→06→08→09→10→11 串行重跑，每个外包 `timeout 420`，全部正常退出（exit 0），无失败无超时。
+
+**与首次运行（2026-07-08）对照**：
+
+| 实验 | 首次（2026-07-08） | 本次（2026-07-17） | 判定 |
+|---|---|---|---|
+| exp01 解析延迟 | uvr 5.7ms vs pak 4880.4ms ≈ **856.2×** | uvr 5.7ms vs pak 5606.1ms ≈ **983.5×** | 稳定（uvr 侧逐毫秒复现；比值波动全在 pak 侧，量级同为约千倍） |
+| exp02 暖缓存 | 冷 147.2ms → 暖 6.4ms ≈ **23.0×** | 冷 97.2ms → 暖 5.9ms ≈ **16.5×** | 暖侧稳定（6.4→5.9ms，个位毫秒级）；比值漂移，源于冷侧网络往返变快（147.2→97.2ms） |
+| exp03 端到端装 dotenv | uvr 暖 1550.4ms vs pak 暖 5044.3ms ≈ **3.3×** | uvr 暖 1639.0ms vs pak 暖 5528.9ms ≈ **3.4×**（uvr 冷 2028.3ms） | 稳定 |
+| exp04 构建指标 | 冷 33.92s / 增量 0.83s / 3.14MiB / 2447 行 / 69 测试 | 冷 32.87s（CPU 195.82s）/ 增量 0.94s / 3.14MiB（3,290,944B）/ 2446 行 / 69 通过 0 失败 3 跳过 | 稳定（增量 0.83→0.94s 属亚秒级抖动；源码行 2447→2446 因 PR #20 修 clippy 1.97 lint 时 `src/version.rs` 净减 1 行，非测量误差） |
+| exp05 代码质量 | unsafe=0、panic!=0、Clippy=0、生产 unwrap/expect 4 | 同左，逐项复现 | 稳定 |
+| exp06 完整性校验 | 5/5 断言 PASS | 5/5 断言 PASS（sha256/md5 记录、篡改拦截、库未写入） | 稳定 |
+| exp07 启动开销 | 暖 5.5ms / 冷首次 6.2ms | 暖 5.5ms / 冷首次 5.8ms | 稳定 |
+| exp08 正确性分组单测 | 5 组 18 测全绿 | 5 组 18 测全绿（topo 4 / parallel 4 / sync_plan 3 / lockfile 6 / verify 1） | 稳定 |
+| exp09 只装源码包 | 源码 tarball、无 Built: 字段 | 同左复现 | 稳定 |
+| exp10 测试缺口 | 69 passed / 0 failed / 3 ignored；#[test]=72 | 同左复现（cargo test 1.3s） | 稳定 |
+| exp11 三处局限 | 3/3 断言通过 | 3/3 断言通过（陈旧缓存被无条件信任等） | 稳定 |
+
+**结论**：全部 11 个实验判定「稳定」。所有 uvr 侧数字（解析 5.7ms、暖 lock 5.9ms、启动 5.5ms、体积 3.14MiB、69 单测）毫秒级/逐字节复现；出现漂移的只有两个含网络往返或 R 启动的对照侧数字（pak 耗时、冷缓存耗时），方向互有快慢，量级不变——恰好印证 REPORT §4 的「uvr 领先是结构性的」论断。与复跑当时 REPORT 的旧文相比有两处超出旧区间：exp02 暖/冷比值 16.5×（旧文写「约 23–25×」）、exp01 解析比值 983.5×（旧文写「约 850–970×」，超上界约 1.4%）——两处原因都在**对照侧**（这次冷侧网络更快 / pak 更慢），uvr 侧未变。REPORT 已随本轮复核把两处区间更新为「16–25×」「850–985×」以覆盖全部三组数据。
+
+**本次各实验 `### RESULT` 行（原始输出）**：
+
+```
+### RESULT(exp01): uvr 解析 5.7ms vs pak 5606.1ms ≈ 983.5×；pak 含 R 启动基线 252.3ms — 量级印证报告 ~970× 与 R 启动百毫秒级
+### RESULT(exp02): lock 元数据 冷(联网)97.2ms → 暖缓存5.9ms，约 16.5×；印证报告 冷≈148ms/暖≈6ms/~25×，冷含一次网络往返
+### RESULT(exp03): uvr 暖 1639.0ms vs pak 暖 5528.9ms ≈ 3.4×（uvr 冷 2028.3ms 仍 ≈2.7× 快于 pak 暖）；印证报告 ~4×，R CMD INSTALL 物理地板两边共担
+### RESULT(exp04): 冷构建 32.87s(CPU 195.82s)、增量 0.94s、二进制 3.14MiB(3290944B)、源码 2446 行、单测 69通过/0失败/3跳过、依赖 cargo tree 141 行(74 唯一 crate)
+### RESULT(exp05): unsafe=0、panic!=0(生产代码无显式 panic!)、unwrap/expect 共 75 行(生产 4/测试 71，生产中 2 为 .lock().unwrap() 惯用)、Clippy 告警=0
+### RESULT(exp06): 完整性校验成立 — lock 为 dotenv 记 sha256、praise 记 md5；干净 sync 校验通过并装出 dotenv（exit 0），篡改 tarball 后 sync 被校验拦下（exit 1 ≠ 0，命中「校验和不符/mismatch」）且临时库未写入。5/5 断言通过。
+### RESULT(exp07): uvr 暖启动 5.5ms（冷首次 5.8ms），纯二进制启动可忽略（≪ R 启动 254.3ms）；印证报告 §4.1「启动可忽略」
+### RESULT(exp08): 5/5 组正确性单测全绿 —— 拓扑序/并行编排/sync 不漂移/lockfile v1–v3 兼容/整合校验 共 18 个单测 18 通过 0 失败；「逻辑正确性」结论有确定性单测取证
+### RESULT(exp09): uvr install 下载 dotenv_1.0.3.9000.tar.gz（gzip compressed data，Built:字段=无 → 源码 tarball），地址恒为 https://gaborcsardi.r-universe.dev/src/contrib/*.tar.gz；src 内无 binary 包路径 → 含编译的包只能现场编译
+### RESULT(exp10): cargo test 默认 69 passed / 0 failed / 3 ignored；端到端(联网·下载安装·R探测)三测全在 #[ignore] 后，默认 CI 不跑真实主干（源码 #[test]=72, #[ignore]=3）
+### RESULT(exp11): 三处局限证实——非数字版本致包被跳过(version.rs:parse→metadata.rs from_record/from_repo)、多根 extend 简单并集无冲突检测(commands.rs::resolve_all)、缓存无TTL/etag(cache.rs+fetch.rs，关键词零命中)；轻实验通过 3/3
+```
+
+以下为首次运行（2026-07-08）的完整原始记录，保留不动。
+
+---
+
 ## exp01 — 解析依赖调用延迟（uvr vs pak）
 
 **命令**：`bash experiments/exp01-resolve-latency.sh`（临时 cwd；uvr 离线 `lock` 本地 PACKAGES；pak 在 R 里 `pkg_deps`；均 min-of-5）
